@@ -173,21 +173,15 @@ class ApiController {
     }
     @GetMapping("/usuarios/{id}/saldo") Map<String,Object> balance(@PathVariable Long id,HttpServletRequest request){
         auth.requireSelf(request,id);
-        int saldo=movements.findByCarteiraIdOrderByDataDesc(id).stream().mapToInt(m -> signed(m,id)).sum();
+        int saldo=Movement.saldo(movements.findByCarteiraIdOrderByDataDesc(id), id);
         return Map.of("saldo",saldo);
     }
     @GetMapping("/usuarios/{id}/extrato") List<Map<String,Object>> statement(@PathVariable Long id,HttpServletRequest request){
         auth.requireSelf(request,id);
         return movements.findByCarteiraIdOrderByDataDesc(id).stream().map(m -> Map.<String,Object>of(
-            "id",m.id,"tipo",m.tipo,"quantidade",signed(m,id),"data",m.data,"motivo",m.motivo==null?"":m.motivo,
+            "id",m.id,"tipo",m.tipo,"quantidade",m.sinalPara(id),"data",m.data,"motivo",m.motivo==null?"":m.motivo,
             "origem",m.origem==null?"Sistema":m.origem.nome,"destino",m.destino==null?"":m.destino.nome)).toList();
     }
-    private int signed(Movement m,Long walletId) {
-        if(m.tipo==MovementType.CREDITO_SEMESTRE) return m.quantidade;
-        if(m.tipo==MovementType.ENVIO) return m.destino!=null && m.destino.id.equals(walletId)?m.quantidade:-m.quantidade;
-        return -m.quantidade;
-    }
-
     @PostMapping("/professores/enviar")
     @Transactional
     Map<String,Object> transfer(@Valid @RequestBody TransferRequest r,HttpServletRequest request) {
@@ -195,7 +189,7 @@ class ApiController {
         UserAccount p=users.findLockedById(r.professorId()).orElseThrow(), a=users.findById(r.alunoId()).orElseThrow();
         if(p.role!=Role.PROFESSOR || a.role!=Role.ALUNO) throw new IllegalArgumentException("Perfis inválidos.");
         if(p.curso==null || !enrollments.existsByAlunoIdAndCursoId(a.id,p.curso.id)) throw new IllegalArgumentException("Aluno não está matriculado no curso lecionado pelo professor.");
-        int saldo=movements.findByCarteiraIdOrderByDataDesc(p.id).stream().mapToInt(m->signed(m,p.id)).sum();
+        int saldo=Movement.saldo(movements.findByCarteiraIdOrderByDataDesc(p.id), p.id);
         if(saldo<r.quantidade()) throw new IllegalArgumentException("Saldo insuficiente.");
         Movement debit=new Movement(); debit.carteira=p; debit.origem=p; debit.destino=a; debit.tipo=MovementType.ENVIO; debit.quantidade=r.quantidade(); debit.motivo=r.mensagem();
         movements.save(debit);
@@ -233,7 +227,7 @@ class ApiController {
         auth.require(request,Role.ALUNO); auth.requireSelf(request,alunoId);
         UserAccount aluno=users.findLockedById(alunoId).orElseThrow(); Advantage v=advantages.findById(vantagemId).orElseThrow();
         if(aluno.role!=Role.ALUNO || !v.ativa) throw new IllegalArgumentException("Resgate indisponível.");
-        int saldo=movements.findByCarteiraIdOrderByDataDesc(aluno.id).stream().mapToInt(m->signed(m,aluno.id)).sum();
+        int saldo=Movement.saldo(movements.findByCarteiraIdOrderByDataDesc(aluno.id), aluno.id);
         if(saldo<v.custoMoedas) throw new IllegalArgumentException("Saldo insuficiente.");
         Redemption r=new Redemption(); r.aluno=aluno; r.vantagem=v; r.custo=v.custoMoedas; redemptions.save(r);
         Movement m=new Movement(); m.carteira=aluno; m.origem=aluno; m.tipo=MovementType.RESGATE; m.quantidade=v.custoMoedas; m.motivo="Resgate: "+v.nome; m.resgate=r; movements.save(m);
