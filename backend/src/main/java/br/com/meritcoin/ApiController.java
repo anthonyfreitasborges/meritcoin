@@ -22,13 +22,14 @@ class ApiController {
     private final RedemptionRepository redemptions;
     private final MailService mail;
     private final AuthService auth;
+    private final EnvioDeMoedas envioDeMoedas;
     @Value("${app.admin.email}") String adminEmail;
     @Value("${app.admin.password}") String adminPassword;
 
     ApiController(InstitutionRepository i, CourseRepository c, UserRepository u, EnrollmentRepository e,
-                  SemesterRepository s, AdvantageRepository a, MovementRepository m, RedemptionRepository r, MailService mail, AuthService auth) {
+                  SemesterRepository s, AdvantageRepository a, MovementRepository m, RedemptionRepository r, MailService mail, AuthService auth, EnvioDeMoedas envioDeMoedas) {
         this.institutions=i; this.courses=c; this.users=u; this.enrollments=e; this.semesters=s;
-        this.advantages=a; this.movements=m; this.redemptions=r; this.mail=mail; this.auth=auth;
+        this.advantages=a; this.movements=m; this.redemptions=r; this.mail=mail; this.auth=auth; this.envioDeMoedas=envioDeMoedas;
     }
 
     record LoginRequest(@Email @NotBlank String email, @NotBlank String senha) {}
@@ -189,20 +190,9 @@ class ApiController {
     }
 
     @PostMapping("/professores/enviar")
-    @Transactional
     Map<String,Object> transfer(@Valid @RequestBody TransferRequest r,HttpServletRequest request) {
         auth.require(request,Role.PROFESSOR); auth.requireSelf(request,r.professorId());
-        UserAccount p=users.findLockedById(r.professorId()).orElseThrow(), a=users.findById(r.alunoId()).orElseThrow();
-        if(p.role!=Role.PROFESSOR || a.role!=Role.ALUNO) throw new IllegalArgumentException("Perfis inválidos.");
-        if(p.curso==null || !enrollments.existsByAlunoIdAndCursoId(a.id,p.curso.id)) throw new IllegalArgumentException("Aluno não está matriculado no curso lecionado pelo professor.");
-        int saldo=movements.findByCarteiraIdOrderByDataDesc(p.id).stream().mapToInt(m->signed(m,p.id)).sum();
-        if(saldo<r.quantidade()) throw new IllegalArgumentException("Saldo insuficiente.");
-        Movement debit=new Movement(); debit.carteira=p; debit.origem=p; debit.destino=a; debit.tipo=MovementType.ENVIO; debit.quantidade=r.quantidade(); debit.motivo=r.mensagem();
-        movements.save(debit);
-        Movement credit=new Movement(); credit.carteira=a; credit.origem=p; credit.destino=a; credit.tipo=MovementType.ENVIO; credit.quantidade=r.quantidade(); credit.motivo=r.mensagem();
-        movements.save(credit);
-        mail.send(a.email,"Você recebeu moedas de reconhecimento","Olá "+a.nome+"! Você recebeu "+r.quantidade()+" moedas de "+p.nome+".\nMensagem: "+r.mensagem());
-        return Map.of("mensagem","Moedas enviadas com sucesso.");
+        return envioDeMoedas.enviar(r.professorId(), r.alunoId(), r.quantidade(), r.mensagem());
     }
 
     @PostMapping("/vantagens")

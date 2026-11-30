@@ -87,6 +87,14 @@ class Movement {
     @ManyToOne public Semester semestre;
     @ManyToOne public Redemption resgate;
     protected Movement() {}
+    int sinalPara(Long carteiraId) {
+        if(tipo==MovementType.CREDITO_SEMESTRE) return quantidade;
+        if(tipo==MovementType.ENVIO) return destino!=null && destino.id.equals(carteiraId) ? quantidade : -quantidade;
+        return -quantidade;
+    }
+    static int saldo(java.util.List<Movement> movimentacoes, Long carteiraId) {
+        return movimentacoes.stream().mapToInt(m -> m.sinalPara(carteiraId)).sum();
+    }
 }
 @Entity
 @Table(name="resgates")
