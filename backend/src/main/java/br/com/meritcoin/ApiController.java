@@ -22,20 +22,22 @@ class ApiController {
     private final RedemptionRepository redemptions;
     private final MailService mail;
     private final AuthService auth;
+    private final BenefitPolicies policies;
+    private final BusinessOperationRepository operations;
     @Value("${app.admin.email}") String adminEmail;
     @Value("${app.admin.password}") String adminPassword;
 
     ApiController(InstitutionRepository i, CourseRepository c, UserRepository u, EnrollmentRepository e,
-                  SemesterRepository s, AdvantageRepository a, MovementRepository m, RedemptionRepository r, MailService mail, AuthService auth) {
+                  SemesterRepository s, AdvantageRepository a, MovementRepository m, RedemptionRepository r, MailService mail, AuthService auth, BenefitPolicies policies, BusinessOperationRepository operations) {
         this.institutions=i; this.courses=c; this.users=u; this.enrollments=e; this.semesters=s;
-        this.advantages=a; this.movements=m; this.redemptions=r; this.mail=mail; this.auth=auth;
+        this.advantages=a; this.movements=m; this.redemptions=r; this.mail=mail; this.auth=auth; this.policies=policies; this.operations=operations;
     }
 
     record LoginRequest(@Email @NotBlank String email, @NotBlank String senha) {}
     record RegisterRequest(@NotBlank String nome,@Email @NotBlank String email,String cpf,String rg,String endereco,
                            String cnpj,Role role,Long instituicaoId,Long cursoId,List<Long> cursoIds,@NotBlank String senha) {}
     record TransferRequest(@NotNull Long professorId,@NotNull Long alunoId,@NotNull @Min(1) Integer quantidade,@NotBlank String mensagem) {}
-    record AdvantageRequest(@NotBlank String nome,@NotBlank String descricao,String fotoUrl,@NotNull @Min(1) Integer custoMoedas,@NotNull Long empresaId) {}
+    record AdvantageRequest(@NotBlank @Size(max=255) String nome,@NotBlank @Size(max=2000) String descricao,@Size(max=255) String fotoUrl,@NotNull @Min(1) Integer custoMoedas,@NotNull Long empresaId, BenefitConfig politica) {}
     record SemesterRequest(@NotBlank String descricao) {}
     record EnrollRequest(@NotNull Long alunoId,@NotNull Long cursoId) {}
     record ProfileRequest(@NotBlank String nome,@Email @NotBlank String email,String endereco,String senha) {}
@@ -184,75 +186,215 @@ class ApiController {
     }
     private int signed(Movement m,Long walletId) {
         if(m.tipo==MovementType.CREDITO_SEMESTRE) return m.quantidade;
-        if(m.tipo==MovementType.ENVIO) return m.destino!=null && m.destino.id.equals(walletId)?m.quantidade:-m.quantidade;
+        if(m.tipo==MovementType.ENVIO || m.tipo==MovementType.ESTORNO_ENVIO) {
+            int sign=m.destino!=null && m.destino.id.equals(walletId)?1:-1;
+            return m.tipo==MovementType.ESTORNO_ENVIO?-sign*m.quantidade:sign*m.quantidade;
+        }
+        if(m.tipo==MovementType.ESTORNO_RESGATE) return m.quantidade;
         return -m.quantidade;
     }
 
-    @PostMapping("/professores/enviar")
-    @Transactional
+    @PostMapping("/professores/enviar") @Transactional
     Map<String,Object> transfer(@Valid @RequestBody TransferRequest r,HttpServletRequest request) {
         auth.require(request,Role.PROFESSOR); auth.requireSelf(request,r.professorId());
-        UserAccount p=users.findLockedById(r.professorId()).orElseThrow(), a=users.findById(r.alunoId()).orElseThrow();
-        if(p.role!=Role.PROFESSOR || a.role!=Role.ALUNO) throw new IllegalArgumentException("Perfis inválidos.");
-        if(p.curso==null || !enrollments.existsByAlunoIdAndCursoId(a.id,p.curso.id)) throw new IllegalArgumentException("Aluno não está matriculado no curso lecionado pelo professor.");
-        int saldo=movements.findByCarteiraIdOrderByDataDesc(p.id).stream().mapToInt(m->signed(m,p.id)).sum();
-        if(saldo<r.quantidade()) throw new IllegalArgumentException("Saldo insuficiente.");
-        Movement debit=new Movement(); debit.carteira=p; debit.origem=p; debit.destino=a; debit.tipo=MovementType.ENVIO; debit.quantidade=r.quantidade(); debit.motivo=r.mensagem();
-        movements.save(debit);
-        Movement credit=new Movement(); credit.carteira=a; credit.origem=p; credit.destino=a; credit.tipo=MovementType.ENVIO; credit.quantidade=r.quantidade(); credit.motivo=r.mensagem();
-        movements.save(credit);
-        mail.send(a.email,"Você recebeu moedas de reconhecimento","Olá "+a.nome+"! Você recebeu "+r.quantidade()+" moedas de "+p.nome+".\nMensagem: "+r.mensagem());
-        return Map.of("mensagem","Moedas enviadas com sucesso.");
+        BusinessOperation operation=new BusinessOperation(); operation.tipo=OperationType.ENVIO;
+        operation.solicitante=users.findById(r.professorId()).orElseThrow(); operation.origem=operation.solicitante;
+        operation.destino=users.findById(r.alunoId()).orElseThrow(); operation.quantidade=r.quantidade(); operation.mensagem=r.mensagem();
+        operations.save(operation); execute(operation);
+        return Map.of("mensagem","Moedas enviadas com sucesso.","operacaoId",operation.id);
     }
-
     @PostMapping("/vantagens")
     Map<String,Object> createAdvantage(@Valid @RequestBody AdvantageRequest r,HttpServletRequest request) {
         auth.require(request,Role.EMPRESA); auth.requireSelf(request,r.empresaId());
         UserAccount empresa=users.findById(r.empresaId()).orElseThrow();
         if(empresa.role!=Role.EMPRESA) throw new IllegalArgumentException("Somente empresas podem cadastrar vantagens.");
-        Advantage a=new Advantage(); a.nome=r.nome(); a.descricao=r.descricao(); a.fotoUrl=r.fotoUrl(); a.custoMoedas=r.custoMoedas(); a.empresa=empresa; a=advantages.save(a); return Map.of("id",a.id,"nome",a.nome,"descricao",a.descricao,"custoMoedas",a.custoMoedas,"empresa",empresa.nome);
+        Advantage a=new Advantage(); a.nome=r.nome(); a.descricao=r.descricao(); a.fotoUrl=r.fotoUrl(); a.custoMoedas=r.custoMoedas(); a.empresa=empresa; a.politica=policies.normalize(r.politica(),r.custoMoedas()); a=advantages.save(a); return advantageDto(a,null);
     }
     @PutMapping("/vantagens/{id}") Map<String,Object> updateAdvantage(@PathVariable Long id,@Valid @RequestBody AdvantageRequest r,HttpServletRequest request) {
         auth.require(request,Role.EMPRESA);
         Advantage a=advantages.findById(id).orElseThrow(); auth.requireSelf(request,a.empresa.id);
-        a.nome=r.nome(); a.descricao=r.descricao(); a.fotoUrl=r.fotoUrl(); a.custoMoedas=r.custoMoedas(); advantages.save(a);
-        return Map.of("id",a.id,"nome",a.nome,"descricao",a.descricao,"custoMoedas",a.custoMoedas);
+        a.nome=r.nome(); a.descricao=r.descricao(); a.fotoUrl=r.fotoUrl(); a.custoMoedas=r.custoMoedas(); a.politica=policies.normalize(r.politica()==null?a.politica:r.politica(),r.custoMoedas()); advantages.save(a);
+        return advantageDto(a,null);
     }
     @DeleteMapping("/vantagens/{id}") void deactivateAdvantage(@PathVariable Long id,HttpServletRequest request) {
         auth.require(request,Role.EMPRESA);
         Advantage a=advantages.findById(id).orElseThrow(); auth.requireSelf(request,a.empresa.id);
         a.ativa=false; advantages.save(a);
     }
-    @GetMapping("/vantagens") List<Map<String,Object>> listAdvantages(){
-        return advantages.findByAtivaTrue().stream().map(a->Map.<String,Object>of("id",a.id,"nome",a.nome,"descricao",a.descricao,
-            "fotoUrl",a.fotoUrl==null?"":a.fotoUrl,"custoMoedas",a.custoMoedas,"empresa",a.empresa.nome,"empresaId",a.empresa.id)).toList();
+    @GetMapping("/vantagens") List<Map<String,Object>> listAdvantages(@RequestParam(required=false) Long alunoId,HttpServletRequest request){
+        Long received=null;
+        if(alunoId!=null) {
+            auth.require(request,Role.ALUNO); auth.requireSelf(request,alunoId);
+            received=receivedCoins(alunoId);
+        }
+        final Long total=received;
+        return advantages.findByAtivaTrue().stream().map(a->advantageDto(a,total)).toList();
     }
-    @PostMapping("/resgates/{vantagemId}")
-    @Transactional
-    Map<String,Object> redeem(@PathVariable Long vantagemId,@RequestParam Long alunoId,HttpServletRequest request) {
+    private long receivedCoins(Long studentId) {
+        return movements.findByCarteiraIdOrderByDataDesc(studentId).stream()
+            .filter(m->m.tipo==MovementType.ENVIO && m.destino!=null && m.destino.id.equals(studentId))
+            .mapToLong(m->m.quantidade).sum() - movements.findByCarteiraIdOrderByDataDesc(studentId).stream()
+            .filter(m->m.tipo==MovementType.ESTORNO_ENVIO && m.destino!=null && m.destino.id.equals(studentId))
+            .mapToLong(m->m.quantidade).sum();
+    }
+    private Map<String,Object> advantageDto(Advantage a,Long received) {
+        Map<String,Object> dto=new LinkedHashMap<>();
+        dto.put("id",a.id); dto.put("nome",a.nome); dto.put("descricao",a.descricao);
+        dto.put("fotoUrl",a.fotoUrl==null?"":a.fotoUrl); dto.put("custoMoedas",a.custoMoedas);
+        dto.put("empresa",a.empresa.nome); dto.put("empresaId",a.empresa.id);
+        dto.put("politica",a.politica==null?BenefitConfig.standard():a.politica);
+        if(received!=null) dto.put("calculo",policies.calculate(a,received));
+        return dto;
+    }
+    @PostMapping("/resgates/{vantagemId}") @Transactional
+    Map<String,Object> redeem(@PathVariable Long vantagemId,@RequestParam Long alunoId,@RequestParam(required=false) Integer custoEsperado,HttpServletRequest request) {
         auth.require(request,Role.ALUNO); auth.requireSelf(request,alunoId);
-        UserAccount aluno=users.findLockedById(alunoId).orElseThrow(); Advantage v=advantages.findById(vantagemId).orElseThrow();
-        if(aluno.role!=Role.ALUNO || !v.ativa) throw new IllegalArgumentException("Resgate indisponível.");
-        int saldo=movements.findByCarteiraIdOrderByDataDesc(aluno.id).stream().mapToInt(m->signed(m,aluno.id)).sum();
-        if(saldo<v.custoMoedas) throw new IllegalArgumentException("Saldo insuficiente.");
-        Redemption r=new Redemption(); r.aluno=aluno; r.vantagem=v; r.custo=v.custoMoedas; redemptions.save(r);
-        Movement m=new Movement(); m.carteira=aluno; m.origem=aluno; m.tipo=MovementType.RESGATE; m.quantidade=v.custoMoedas; m.motivo="Resgate: "+v.nome; m.resgate=r; movements.save(m);
-        mail.send(v.empresa.email,"Novo resgate de vantagem","A vantagem "+v.nome+" foi resgatada. Código para conferência: "+r.codigo);
-        mail.send(aluno.email,"Seu cupom MeritCoin","Vantagem: "+v.nome+"\nCódigo: "+r.codigo+"\nApresente este código presencialmente.");
-        return Map.of("codigo",r.codigo,"vantagem",v.nome,"custo",r.custo,"mensagem","Resgate realizado. O cupom foi enviado por e-mail.");
+        BusinessOperation operation=new BusinessOperation(); operation.tipo=OperationType.RESGATE;
+        operation.solicitante=users.findById(alunoId).orElseThrow(); operation.origem=operation.solicitante;
+        operation.vantagem=advantages.findById(vantagemId).orElseThrow(); operation.quantidade=custoEsperado;
+        operations.save(operation);
+        return execute(operation);
     }
-    @GetMapping("/resgates/aluno/{id}") List<Map<String,Object>> redemptions(@PathVariable Long id,HttpServletRequest request){ auth.requireSelf(request,id); return redemptions.findByAlunoIdOrderByDataDesc(id).stream().map(r->Map.<String,Object>of("id",r.id,"codigo",r.codigo,"vantagem",r.vantagem.nome,"custo",r.custo,"data",r.data,"status",r.status)).toList(); }
+    @GetMapping("/resgates/aluno/{id}") List<Map<String,Object>> redemptions(@PathVariable Long id,HttpServletRequest request){ auth.requireSelf(request,id); return redemptions.findByAlunoIdOrderByDataDesc(id).stream().map(r->Map.<String,Object>of("id",r.id,"codigo",r.codigo,"vantagem",r.vantagem.nome,"custo",r.custo,"data",r.data,"status",r.status,"custoOriginal",r.custoOriginal==null?r.custo:r.custoOriginal,"descontoMoedas",r.descontoMoedas==null?0:r.descontoMoedas,"regraAplicada",r.regraAplicada==null?"Custo padrão, sem desconto.":r.regraAplicada)).toList(); }
+    @PostMapping("/resgates/{codigo}/utilizar") @Transactional
+    Map<String,Object> useCoupon(@PathVariable String codigo,HttpServletRequest request) {
+        auth.require(request,Role.EMPRESA);
+        Redemption coupon=redemptions.findLockedByCodigo(codigo).orElseThrow(()->new IllegalArgumentException("Cupom não encontrado."));
+        auth.requireSelf(request,coupon.vantagem.empresa.id);
+        if(coupon.status!=RedemptionStatus.GERADO) throw new IllegalArgumentException("Cupom já utilizado ou cancelado.");
+        coupon.status=RedemptionStatus.UTILIZADO; redemptions.save(coupon);
+        return Map.of("codigo",coupon.codigo,"status",coupon.status,"mensagem","Cupom utilizado com sucesso.");
+    }
 
+    record OperationRequest(@NotNull OperationType tipo, Long professorId, Long alunoId, Long vantagemId,
+                            @Min(1) Integer quantidade, String mensagem) {}
+    @PostMapping("/operacoes") @Transactional
+    Map<String,Object> createOperation(@Valid @RequestBody OperationRequest r,HttpServletRequest request) {
+        if(r.tipo()!=OperationType.ENVIO && r.tipo()!=OperationType.RESGATE) throw new IllegalArgumentException("Tipo de operação inválido.");
+        BusinessOperation o=new BusinessOperation(); o.tipo=r.tipo();
+        if(o.tipo==OperationType.ENVIO) {
+            auth.require(request,Role.PROFESSOR); auth.requireSelf(request,r.professorId());
+            if(r.alunoId()==null || r.quantidade()==null || r.mensagem()==null || r.mensagem().isBlank()) throw new IllegalArgumentException("Informe aluno, quantidade e mensagem.");
+            o.solicitante=users.findById(r.professorId()).orElseThrow(); o.origem=o.solicitante;
+            o.destino=users.findById(r.alunoId()).orElseThrow(); o.quantidade=r.quantidade(); o.mensagem=r.mensagem();
+        } else {
+            auth.require(request,Role.ALUNO); auth.requireSelf(request,r.alunoId());
+            if(r.vantagemId()==null) throw new IllegalArgumentException("Informe a vantagem.");
+            o.solicitante=users.findById(r.alunoId()).orElseThrow(); o.origem=o.solicitante;
+            o.vantagem=advantages.findById(r.vantagemId()).orElseThrow();
+        }
+        operations.save(o); return operationDto(o);
+    }
+    @PostMapping("/operacoes/{id}/executar") @Transactional
+    Map<String,Object> executeOperation(@PathVariable Long id,HttpServletRequest request) {
+        BusinessOperation o=operations.findLockedById(id).orElseThrow();
+        auth.requireSelf(request,o.solicitante.id);
+        return execute(o);
+    }
+    @PostMapping("/operacoes/{id}/cancelar") @Transactional
+    Map<String,Object> cancelOperation(@PathVariable Long id,HttpServletRequest request) {
+        BusinessOperation o=operations.findLockedById(id).orElseThrow(); auth.requireSelf(request,o.solicitante.id);
+        if(o.status!=OperationStatus.PENDENTE) throw new IllegalArgumentException("Somente operações pendentes podem ser canceladas.");
+        o.status=OperationStatus.CANCELADA; o.canceladaEm=java.time.LocalDateTime.now(); operations.save(o);
+        return operationDto(o);
+    }
+    @PostMapping("/admin/operacoes/{id}/estornar") @Transactional
+    Map<String,Object> reverseOperation(@PathVariable Long id,HttpServletRequest request) {
+        auth.require(request,Role.ADMIN);
+        BusinessOperation original=operations.findLockedById(id).orElseThrow();
+        if(original.status!=OperationStatus.EFETIVADA || original.estorno!=null ||
+           original.tipo!=OperationType.ENVIO && original.tipo!=OperationType.RESGATE)
+            throw new IllegalArgumentException("Esta operação não pode ser estornada.");
+        BusinessOperation reversal=new BusinessOperation(); reversal.tipo=original.tipo==OperationType.ENVIO?OperationType.ESTORNO_ENVIO:OperationType.ESTORNO_RESGATE;
+        reversal.operacaoOriginal=original; reversal.origem=original.origem; reversal.destino=original.destino;
+        reversal.vantagem=original.vantagem; reversal.resgate=original.resgate; reversal.quantidade=original.quantidade;
+        operations.save(reversal);
+        if(reversal.tipo==OperationType.ESTORNO_ENVIO) {
+            UserAccount student=users.findLockedById(original.destino.id).orElseThrow();
+            if(walletBalance(student.id)<original.quantidade) throw new IllegalArgumentException("O aluno não possui saldo suficiente para estornar o envio.");
+            addMovement(original.origem,original.origem,original.destino,MovementType.ESTORNO_ENVIO,original.quantidade,"Estorno da operação #"+id,null,reversal);
+            addMovement(student,original.origem,original.destino,MovementType.ESTORNO_ENVIO,original.quantidade,"Estorno da operação #"+id,null,reversal);
+        } else {
+            if(original.resgate==null || original.resgate.status!=RedemptionStatus.GERADO) throw new IllegalArgumentException("Somente cupons ainda não utilizados podem ser estornados.");
+            original.resgate.status=RedemptionStatus.CANCELADO; redemptions.save(original.resgate);
+            UserAccount student=users.findLockedById(original.origem.id).orElseThrow();
+            addMovement(student,student,null,MovementType.ESTORNO_RESGATE,original.quantidade,"Estorno da operação #"+id,original.resgate,reversal);
+        }
+        reversal.status=OperationStatus.EFETIVADA; reversal.efetivadaEm=java.time.LocalDateTime.now();
+        operations.save(reversal); original.estorno=reversal; operations.save(original);
+        return operationDto(reversal);
+    }
+    @GetMapping("/operacoes") List<Map<String,Object>> listOperations(HttpServletRequest request) {
+        UserAccount actor=(UserAccount)request.getAttribute("account");
+        if(actor==null && !Boolean.TRUE.equals(request.getAttribute("admin"))) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
+        return (actor==null?operations.findAllByOrderByCriadaEmDesc():operations.findBySolicitanteIdOrderByCriadaEmDesc(actor.id))
+            .stream().map(this::operationDto).toList();
+    }
+    private Map<String,Object> operationDto(BusinessOperation o) {
+        Map<String,Object> dto=new LinkedHashMap<>(); dto.put("id",o.id); dto.put("tipo",o.tipo); dto.put("status",o.status);
+        dto.put("solicitante",o.solicitante==null?"Administrador":o.solicitante.nome);
+        dto.put("origem",o.origem==null?"":o.origem.nome); dto.put("destino",o.destino==null?"":o.destino.nome);
+        dto.put("vantagem",o.vantagem==null?"":o.vantagem.nome); dto.put("quantidade",o.quantidade);
+        dto.put("mensagem",o.mensagem==null?"":o.mensagem); dto.put("criadaEm",o.criadaEm);
+        dto.put("efetivadaEm",o.efetivadaEm); dto.put("canceladaEm",o.canceladaEm);
+        dto.put("operacaoOriginalId",o.operacaoOriginal==null?null:o.operacaoOriginal.id);
+        dto.put("estornoId",o.estorno==null?null:o.estorno.id);
+        return dto;
+    }
+    private int walletBalance(Long id) { return movements.findByCarteiraIdOrderByDataDesc(id).stream().mapToInt(m->signed(m,id)).sum(); }
+    private void addMovement(UserAccount wallet,UserAccount origin,UserAccount destination,MovementType type,int amount,String reason,Redemption redemption,BusinessOperation operation) {
+        Movement m=new Movement(); m.carteira=wallet; m.origem=origin; m.destino=destination; m.tipo=type;
+        m.quantidade=amount; m.motivo=reason; m.resgate=redemption; m.operacao=operation; movements.save(m);
+    }
+    @FunctionalInterface private interface OperationCommand { Map<String,Object> execute(BusinessOperation operation); }
+    private Map<String,Object> execute(BusinessOperation o) {
+        if(o.status!=OperationStatus.PENDENTE) throw new IllegalArgumentException("Somente operações pendentes podem ser executadas.");
+        Map<OperationType,OperationCommand> commands=Map.of(OperationType.ENVIO,this::executeTransfer,OperationType.RESGATE,this::executeRedemption);
+        OperationCommand command=commands.get(o.tipo);
+        if(command==null) throw new IllegalArgumentException("Tipo de operação inválido.");
+        return command.execute(o);
+    }
+    private Map<String,Object> executeTransfer(BusinessOperation o) {
+            UserAccount teacher=users.findLockedById(o.origem.id).orElseThrow(), student=users.findById(o.destino.id).orElseThrow();
+            if(!teacher.ativo || !student.ativo || teacher.role!=Role.PROFESSOR || student.role!=Role.ALUNO || o.quantidade==null || o.quantidade<1)
+                throw new IllegalArgumentException("Envio indisponível.");
+            if(teacher.curso==null || !enrollments.existsByAlunoIdAndCursoId(student.id,teacher.curso.id)) throw new IllegalArgumentException("Aluno não está matriculado no curso lecionado pelo professor.");
+            if(walletBalance(teacher.id)<o.quantidade) throw new IllegalArgumentException("Saldo insuficiente.");
+            addMovement(teacher,teacher,student,MovementType.ENVIO,o.quantidade,o.mensagem,null,o);
+            addMovement(student,teacher,student,MovementType.ENVIO,o.quantidade,o.mensagem,null,o);
+            o.status=OperationStatus.EFETIVADA; o.efetivadaEm=java.time.LocalDateTime.now(); operations.save(o);
+            mail.send(student.email,"Você recebeu moedas de reconhecimento","Olá "+student.nome+"! Você recebeu "+o.quantidade+" moedas de "+teacher.nome+".\nMensagem: "+o.mensagem);
+            return operationDto(o);
+    }
+    private Map<String,Object> executeRedemption(BusinessOperation o) {
+            UserAccount student=users.findLockedById(o.origem.id).orElseThrow(); Advantage v=advantages.findById(o.vantagem.id).orElseThrow();
+            if(!student.ativo || student.role!=Role.ALUNO || !v.ativa) throw new IllegalArgumentException("Resgate indisponível.");
+            BenefitQuote quote=policies.calculate(v,receivedCoins(student.id));
+            if(o.quantidade!=null && !o.quantidade.equals(quote.custoFinal())) throw new IllegalArgumentException("O valor do benefício mudou. Confira o novo custo e confirme novamente.");
+            if(!quote.elegivel()) throw new IllegalArgumentException(quote.regra());
+            if(walletBalance(student.id)<quote.custoFinal()) throw new IllegalArgumentException("Saldo insuficiente.");
+            Redemption r=new Redemption(); r.aluno=student; r.vantagem=v; r.custo=quote.custoFinal(); r.custoOriginal=quote.custoOriginal();
+            r.descontoMoedas=quote.descontoMoedas(); r.regraAplicada=quote.regra(); r.politicaAplicada=v.politica==null?BenefitConfig.standard():v.politica;
+            redemptions.save(r); o.resgate=r; o.quantidade=r.custo;
+            addMovement(student,student,null,MovementType.RESGATE,r.custo,"Resgate: "+v.nome+" — "+quote.regra(),r,o);
+            o.status=OperationStatus.EFETIVADA; o.efetivadaEm=java.time.LocalDateTime.now(); operations.save(o);
+            mail.send(v.empresa.email,"Novo resgate de vantagem","A vantagem "+v.nome+" foi resgatada por "+r.custo+" MC. "+r.regraAplicada+" Código para conferência: "+r.codigo);
+            mail.send(student.email,"Seu cupom MeritCoin","Vantagem: "+v.nome+"\nCódigo: "+r.codigo+"\nCusto: "+r.custo+" MC. "+r.regraAplicada+"\nApresente este código presencialmente.");
+            return Map.of("codigo",r.codigo,"vantagem",v.nome,"custo",r.custo,"calculo",quote,"operacaoId",o.id,"mensagem","Resgate realizado. O cupom foi enviado por e-mail.");
+    }
     @PostMapping("/admin/semestres/iniciar")
     @Transactional
     Map<String,Object> startSemester(@Valid @RequestBody SemesterRequest r,HttpServletRequest request) {
         auth.require(request,Role.ADMIN);
-        if(semesters.findFirstByAtivoTrue().isPresent()) throw new IllegalArgumentException("Já existe um semestre ativo.");
-        Semester s=new Semester(); s.descricao=r.descricao(); s.inicio=java.time.LocalDateTime.now(); s.ativo=true; semesters.save(s);
+        String description=r.descricao().trim();
+        semesters.findFirstByAtivoTrue().ifPresent(active -> { throw new IllegalArgumentException(
+            "O semestre "+active.descricao+" já está ativo desde "+active.inicio+". Encerre-o antes de iniciar outro."); });
+        if(semesters.existsByDescricaoIgnoreCase(description)) throw new IllegalArgumentException("O semestre "+description+" já foi registrado. Escolha outro ano ou período.");
+        Semester s=new Semester(); s.descricao=description; s.inicio=java.time.LocalDateTime.now(); s.ativo=true; semesters.save(s);
         for(UserAccount p:users.findByRole(Role.PROFESSOR)) {
             Movement m=new Movement(); m.carteira=p; m.tipo=MovementType.CREDITO_SEMESTRE; m.quantidade=1000; m.motivo="Crédito inicial do semestre "+s.descricao; m.semestre=s; movements.save(m);
         }
-        return Map.of("mensagem","Semestre iniciado. Professores receberam 1.000 moedas.","semestre",s.descricao);
+        return Map.of("mensagem","Semestre "+s.descricao+" iniciado. "+users.findByRole(Role.PROFESSOR).size()+" professor(es) receberam 1.000 MC.","semestre",s.descricao);
     }
     @PostMapping("/admin/semestres/finalizar")
     @Transactional
@@ -262,7 +404,11 @@ class ApiController {
         s.ativo=false; s.fim=java.time.LocalDateTime.now(); semesters.save(s);
         return Map.of("mensagem","Semestre finalizado.");
     }
-    @GetMapping("/admin/semestres") List<Map<String,Object>> allSemesters(HttpServletRequest request){ auth.require(request,Role.ADMIN); return semesters.findAll().stream().map(s->Map.<String,Object>of("id",s.id,"descricao",s.descricao,"inicio",s.inicio==null?"":s.inicio,"fim",s.fim==null?"":s.fim,"ativo",s.ativo)).toList(); }
+    @GetMapping("/admin/semestres") List<Map<String,Object>> allSemesters(HttpServletRequest request){ auth.require(request,Role.ADMIN); return semesters.findAll().stream().map(s->Map.<String,Object>of("id",s.id,"descricao",s.descricao,"inicio",s.inicio==null?"":s.inicio,"fim",s.fim==null?"":s.fim,"ativo",s.ativo,"professoresCreditados",movements.countBySemestreIdAndTipo(s.id,MovementType.CREDITO_SEMESTRE))).toList(); }
+    @GetMapping("/admin/professores/quantidade") Map<String,Object> teacherCount(HttpServletRequest request) {
+        auth.require(request,Role.ADMIN);
+        return Map.of("quantidade",users.findByRole(Role.PROFESSOR).size());
+    }
 
     private Map<String,Object> userDto(UserAccount u) {
         Map<String,Object> d=new LinkedHashMap<>(); d.put("id",u.id); d.put("nome",u.nome); d.put("email",u.email); d.put("role",u.role);

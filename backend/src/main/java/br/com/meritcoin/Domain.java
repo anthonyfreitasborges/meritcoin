@@ -5,7 +5,9 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 enum Role { ALUNO, PROFESSOR, EMPRESA, ADMIN }
-enum MovementType { CREDITO_SEMESTRE, ENVIO, RESGATE }
+enum MovementType { CREDITO_SEMESTRE, ENVIO, RESGATE, ESTORNO_ENVIO, ESTORNO_RESGATE }
+enum OperationType { ENVIO, RESGATE, ESTORNO_ENVIO, ESTORNO_RESGATE }
+enum OperationStatus { PENDENTE, EFETIVADA, CANCELADA }
 enum RedemptionStatus { GERADO, UTILIZADO, CANCELADO }
 
 @Entity
@@ -64,6 +66,8 @@ class Semester {
 @Entity
 @Table(name="vantagens")
 class Advantage {
+    @Convert(converter=BenefitConfigConverter.class)
+    @Column(length=8000) public BenefitConfig politica;
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) public Long id;
     @Column(nullable=false) public String nome;
     @Column(nullable=false, length=2000) public String descricao;
@@ -86,11 +90,37 @@ class Movement {
     @Column(length=1000) public String motivo;
     @ManyToOne public Semester semestre;
     @ManyToOne public Redemption resgate;
+    @ManyToOne public BusinessOperation operacao;
     protected Movement() {}
+}
+@Entity
+@Table(name="operacoes")
+class BusinessOperation {
+    @Id @GeneratedValue(strategy=GenerationType.IDENTITY) public Long id;
+    @Enumerated(EnumType.STRING) @Column(nullable=false) public OperationType tipo;
+    @Enumerated(EnumType.STRING) @Column(nullable=false) public OperationStatus status=OperationStatus.PENDENTE;
+    @ManyToOne public UserAccount solicitante;
+    @ManyToOne public UserAccount origem;
+    @ManyToOne public UserAccount destino;
+    @ManyToOne public Advantage vantagem;
+    @ManyToOne public Redemption resgate;
+    @ManyToOne public BusinessOperation operacaoOriginal;
+    @OneToOne public BusinessOperation estorno;
+    public Integer quantidade;
+    @Column(length=1000) public String mensagem;
+    @Column(nullable=false) public LocalDateTime criadaEm=LocalDateTime.now();
+    public LocalDateTime efetivadaEm;
+    public LocalDateTime canceladaEm;
+    protected BusinessOperation() {}
 }
 @Entity
 @Table(name="resgates")
 class Redemption {
+    public Integer custoOriginal;
+    public Integer descontoMoedas;
+    @Column(length=2000) public String regraAplicada;
+    @Convert(converter=BenefitConfigConverter.class)
+    @Column(length=8000) public BenefitConfig politicaAplicada;
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) public Long id;
     @Column(nullable=false, unique=true) public String codigo=UUID.randomUUID().toString().replace("-", "").substring(0,12).toUpperCase();
     @ManyToOne(optional=false) public UserAccount aluno;

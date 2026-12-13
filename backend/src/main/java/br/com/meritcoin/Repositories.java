@@ -24,8 +24,26 @@ interface EnrollmentRepository extends JpaRepository<Enrollment,Long> {
     List<Enrollment> findByAlunoId(Long alunoId);
     List<Enrollment> findByCursoId(Long cursoId);
 }
-interface SemesterRepository extends JpaRepository<Semester,Long> { Optional<Semester> findFirstByAtivoTrue(); }
+interface SemesterRepository extends JpaRepository<Semester,Long> {
+    Optional<Semester> findFirstByAtivoTrue();
+    boolean existsByDescricaoIgnoreCase(String descricao);
+}
 interface AdvantageRepository extends JpaRepository<Advantage,Long> { List<Advantage> findByAtivaTrue(); List<Advantage> findByEmpresaId(Long id); }
-interface MovementRepository extends JpaRepository<Movement,Long> { List<Movement> findByCarteiraIdOrderByDataDesc(Long id); }
-interface RedemptionRepository extends JpaRepository<Redemption,Long> { List<Redemption> findByAlunoIdOrderByDataDesc(Long id); }
+interface MovementRepository extends JpaRepository<Movement,Long> {
+    List<Movement> findByCarteiraIdOrderByDataDesc(Long id);
+    long countBySemestreIdAndTipo(Long id,MovementType tipo);
+}
+interface RedemptionRepository extends JpaRepository<Redemption,Long> {
+    List<Redemption> findByAlunoIdOrderByDataDesc(Long id);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Redemption r where r.codigo = :codigo")
+    Optional<Redemption> findLockedByCodigo(String codigo);
+}
+interface BusinessOperationRepository extends JpaRepository<BusinessOperation,Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from BusinessOperation o where o.id = :id")
+    Optional<BusinessOperation> findLockedById(Long id);
+    List<BusinessOperation> findBySolicitanteIdOrderByCriadaEmDesc(Long id);
+    List<BusinessOperation> findAllByOrderByCriadaEmDesc();
+}
 interface LoginSessionRepository extends JpaRepository<LoginSession,String> { void deleteByUsuarioId(Long id); }

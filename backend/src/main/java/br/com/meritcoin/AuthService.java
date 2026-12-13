@@ -40,7 +40,7 @@ class AuthService implements HandlerInterceptor {
     @Override public boolean preHandle(HttpServletRequest request,HttpServletResponse response,Object handler) {
         String path=request.getRequestURI();
         if(path.equals("/api/auth/login") || path.equals("/api/usuarios") && request.getMethod().equals("POST") ||
-           request.getMethod().equals("GET") && (path.equals("/api/instituicoes") || path.equals("/api/cursos") || path.equals("/api/vantagens"))) return true;
+           request.getMethod().equals("GET") && (path.equals("/api/instituicoes") || path.equals("/api/cursos") || path.equals("/api/vantagens") && request.getParameter("alunoId")==null)) return true;
         LoginSession session=token(request)==null?null:sessions.findById(token(request)).orElse(null);
         if(session==null || session.expiraEm.isBefore(LocalDateTime.now()) || session.usuario!=null && !session.usuario.ativo) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Entre novamente para continuar.");
         request.setAttribute("account",session.usuario);

@@ -71,13 +71,13 @@ Crie os cursos **antes** de orientar alunos e professores a se cadastrarem. O al
 
 ### Iniciar e finalizar um semestre
 
-1. Clique em **Semestres** no menu.
-2. Em **Identificação do semestre**, escreva algo fácil de reconhecer, como `2026/2`.
-3. Clique em **Iniciar semestre**. Cada professor já cadastrado recebe **1.000 MC**.
-4. Consulte o semestre ativo e o **Histórico de semestres** na mesma página.
-5. Ao encerrar o período, clique em **Finalizar semestre**.
+1. Clique em **Semestres** no menu. A tela mostra se existe um semestre ativo, quando ele começou e quantos professores foram creditados.
+2. Se houver um semestre ativo, clique em **Encerrar** e confirme. O encerramento mantém os saldos, extratos e créditos já distribuídos.
+3. Sem semestre ativo, escolha o **Ano letivo** e o **Período** (1º ou 2º semestre). Confira a prévia da quantidade de professores que receberá o crédito.
+4. Clique em **Iniciar**. Cada professor já cadastrado recebe **1.000 MC**. A operação não pode ser repetida para o mesmo ano e período.
+5. Consulte o histórico na mesma página, incluindo quantos professores foram creditados em cada abertura.
 
-Só pode existir **um semestre ativo** por vez. É preciso finalizar o atual antes de iniciar outro. Os saldos não utilizados **se acumulam**; finalizar um semestre não apaga moedas nem bloqueia os envios de reconhecimento. Um novo crédito ocorre somente quando outro semestre é iniciado.
+Só pode existir **um semestre ativo** por vez. Se a tela informar que um semestre já está ativo mesmo sem você ter iniciado um nesta sessão, esse registro está salvo no banco de dados e pode ter sido criado anteriormente ou por outro administrador. Veja os detalhes exibidos e encerre-o quando for apropriado. A página não cria semestres automaticamente. Professores cadastrados após a abertura não recebem o crédito retroativamente; os saldos não utilizados continuam acumulados.
 
 ## Criar uma conta de aluno
 
@@ -106,12 +106,12 @@ O saldo em **MC** aparece no topo do painel. Em **Visão geral**, veja as ativid
 ### Resgatar uma vantagem
 
 1. Clique em **Vantagens**.
-2. Compare o **custo em MC** da vantagem com o seu saldo.
+2. Confira o custo final em MC, a economia e os requisitos da política. O sistema usa seu histórico para calcular o desconto.
 3. Clique em **Resgatar** na vantagem desejada e confirme na janela do navegador.
 4. Após a confirmação, a página mostra um **código de cupom**. Guarde-o e confira também o email cadastrado, inclusive a pasta de spam.
 5. Apresente o código à empresa parceira. A empresa recebe o mesmo código por email para conferência.
 
-Se o saldo não for suficiente, o botão informa **Saldo insuficiente**. O custo é debitado do saldo quando o resgate é concluído. O extrato mostra a despesa, mas a interface atual **não possui uma tela para consultar novamente todos os códigos de cupons**; mantenha o email do cupom.
+Se o saldo não for suficiente, o botão informa **Saldo insuficiente**. O custo é debitado do saldo quando o resgate é concluído. Consulte **Meus cupons** para rever códigos, custos, descontos e regras aplicadas em cada resgate.
 
 ## Criar uma conta de professor e reconhecer alunos
 
@@ -150,13 +150,14 @@ Use um email que a empresa acompanhe: nele chegarão os códigos de resgate para
 1. Entre na conta da empresa e clique em **Minhas vantagens**.
 2. Em **Cadastrar vantagem**, preencha **Nome da vantagem**, **Custo em moedas** (número maior que zero) e **Descrição**.
 3. **URL da foto do produto** é opcional. Se utilizada, deve ser um link público de imagem que comece com `https://` ou `http://`.
-4. Clique em **Publicar vantagem**. Ela aparecerá em **Vantagens publicadas** e ficará disponível aos alunos.
+4. Escolha a **Política de benefício** e configure seus parâmetros conforme a seção abaixo.
+5. Clique em **Publicar vantagem**. Ela aparecerá em **Vantagens publicadas** e ficará disponível aos alunos.
 
 O campo de foto recebe um **link**, não um arquivo enviado do computador. Se a imagem não abrir, confira se o endereço é público e está correto.
 
 ### Editar, remover e conferir um resgate
 
-- Nas vantagens publicadas, clique em **Editar** para alterar nome, descrição, custo e URL da foto. O navegador perguntará os campos um por vez.
+- Nas vantagens publicadas, clique em **Editar** para alterar nome, descrição, custo e URL da foto. O formulário de cadastro será preenchido para edição, incluindo a política de benefício. Use **Salvar alterações** ou **Cancelar edição**.
 - Clique em **Remover** para desativar a vantagem. Ela deixa de aparecer aos alunos, mas os resgates anteriores continuam registrados. A interface atual não oferece botão para reativá-la; para voltar a oferecer o benefício, publique uma nova vantagem.
 - Quando um aluno resgatar uma vantagem, a empresa receberá um email com o **código de conferência**. Compare-o com o código apresentado pelo aluno. Atualmente não há uma tela no painel da empresa para listar resgates ou marcar cupons como utilizados.
 
@@ -202,6 +203,56 @@ Para percorrer perfis diferentes no **mesmo navegador**, use **Sair da conta** a
 
 **O email não chegou.** Confira o email cadastrado em **Editar perfil**, a pasta de spam e as configurações do remetente na Brevo. O envio pelo provedor pode atrasar ou ser recusado; se a operação mostrar erro, confira também saldo e extrato antes de repetir.
 
-**Preciso encontrar um cupom antigo.** A interface mostra o código no momento do resgate e o envia por email, mas ainda não lista cupons antigos em uma tela. Procure o email do cupom; o extrato mostra que o resgate ocorreu.
+**Preciso encontrar um cupom antigo.** Abra **Meus cupons** no painel do aluno. O código também é enviado por email.
 
 o.
+
+
+## Políticas de benefícios
+
+No cadastro ou edição da vantagem, a empresa informa o **custo original do produto em MC** e escolhe uma política. Cada vantagem tem uma política; descontos não são somados entre políticas.
+
+| Política | Configuração | Exemplo com custo de 100 MC |
+|---|---|---|
+| Sem desconto | Nenhum parâmetro | Resgate por 100 MC; padrão das vantagens antigas |
+| Percentual | Percentual inteiro de 1 a 100 | 20%: resgate por 80 MC |
+| Fixo | Desconto inteiro de 1 até o custo original | 30 MC de desconto: resgate por 70 MC |
+| Progressivo | Até 20 faixas de total recebido e percentual, ambos crescentes | A partir de 100 MC recebidas: 10%; de 500 MC: 25% |
+| Especial | Total mínimo recebido e percentual | 50% exclusivo para quem já recebeu pelo menos 1.000 MC |
+
+O total acumulado considera todas as moedas recebidas por reconhecimento de professores, em todo o histórico. Gastar moedas não reduz esse total. O sistema não possui uma pontuação acadêmica independente: os benefícios especiais usam a quantidade de moedas recebidas. O saldo disponível continua sendo necessário para pagar o custo final.
+
+Na política progressiva, vale a maior faixa atingida. Antes da primeira faixa, o aluno pode resgatar pelo custo original. Na especial, o resgate fica bloqueado até o requisito ser atingido. Descontos percentuais são arredondados para baixo em moedas inteiras: 10% sobre 99 MC desconta 9 MC, cobrando 90 MC. Um desconto de 100% permite resgate gratuito.
+
+Os cartões mostram as faixas, o total recebido, a regra aplicada e o custo final para o aluno. O servidor recalcula tudo no resgate, sem aceitar descontos enviados pelo navegador. Se o custo mudou desde a exibição, a interface pede uma nova confirmação. **Meus cupons** preserva custo original, desconto, custo pago e regra daquele resgate mesmo após a edição da vantagem. Cupons antigos mostram o custo pago e desconto zero.
+
+### Extensão técnica (Strategy)
+
+`BenefitPolicy` define validação e cálculo. `BenefitPolicies` recebe as estratégias registradas como componentes Spring e resolve cada uma por seu identificador, sem condicionais no fluxo de resgate. Para criar uma política, implemente a interface em um novo componente com identificador exclusivo e adicione seus campos ao formulário; estenda `BenefitConfig` caso precise de parâmetros novos. O cadastro, a listagem personalizada e o resgate usam o mesmo serviço de regras.
+
+A configuração é armazenada em JSON na coluna opcional `vantagens.politica`. Configurações ausentes representam a política padrão. O resgate armazena uma cópia da configuração, dos valores e da descrição calculada. As novas colunas são criadas pelo `ddl-auto: update` já configurado no projeto; faça backup do banco antes de atualizar a aplicação em produção.
+
+Validação local: `cd backend` e `./mvnw test` (Windows: `mvnw.cmd test`, com `JAVA_HOME` configurado); `cd frontend` e `npm run build`.
+
+## Atualizações
+
+Desafio de projeto: como permitir a inclus˜ao de novas pol´ıticas de benef´ıcios sem modificar toda
+a estrutura respons´avel pelo c´alculo e aplica¸c˜ao dos descontos?
+
+A solução é usar o padrão Strategy. Cada política de benefício fica em uma classe própria, responsável por validar seus parâmetros e calcular o desconto. Um serviço escolhe a classe adequada conforme a política cadastrada pela empresa.
+
+Assim, para incluir uma nova política, criamos uma nova implementação e seus campos de configuração. O fluxo de cadastro, cálculo e resgate continua usando a mesma interface, sem precisar reescrever toda a estrutura. No resgate, o servidor calcula novamente o valor e registra a regra aplicada, preservando o histórico do cupom.
+
+## Histórico, cancelamento e estorno de operações
+
+Envios de reconhecimento e resgates geram uma operação identificada por número, tipo, solicitante, dados envolvidos, valor, datas e estado. A aba **Operações** mostra as operações do professor ou aluno; o administrador vê todas. As rotas antigas de envio e resgate continuam efetivando imediatamente e também geram operações.
+
+O professor pode marcar **Deixar pendente** antes de enviar moedas; o aluno pode escolher **Deixar pendente** em uma vantagem. A operação pendente ainda não movimenta saldo nem gera cupom. Na aba **Operações**, o próprio solicitante pode **Executar** ou **Cancelar**. Ao executar, o servidor valida novamente matrícula, saldo, vantagem ativa, política e elegibilidade. Somente operações pendentes podem ser canceladas.
+
+Na aba administrativa **Operações**, o administrador pode **Estornar** um envio ou resgate efetivado uma única vez. Um envio só pode ser estornado se o aluno ainda tiver saldo para devolver as moedas. Um resgate só pode ser estornado se o cupom ainda estiver em estado **GERADO**. A empresa confirma a utilização pelo código na aba **Minhas vantagens**; após isso o cupom fica **UTILIZADO** e não pode ser estornado. Ao estornar um resgate, o cupom passa para **CANCELADO**.
+
+O estorno cria outra operação ligada à original e novos lançamentos financeiros com valores opostos. Os lançamentos anteriores nunca são apagados. No extrato, o aluno e o professor veem tanto a transação original quanto o estorno. O total histórico de moedas recebidas usado nas políticas de benefício é reduzido quando um envio é estornado. Operações realizadas antes desta atualização permanecem no extrato e nos cupons, mas não têm registro na nova tabela de operações e, portanto, não aparecem para estorno nesta interface.
+
+### Modelo de operação
+
+A entidade `BusinessOperation` guarda os dados da ação e seus estados `PENDENTE`, `EFETIVADA` e `CANCELADA`, independentemente da interface que a solicitou. O processamento é centralizado no servidor e os estornos são operações compensatórias com referência à operação original. Esse modelo aplica a ideia do padrão **Command**: registrar uma ação como objeto, executá-la depois e administrá-la pelo identificador, mantendo a trilha de auditoria.
